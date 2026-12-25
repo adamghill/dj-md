@@ -19,7 +19,7 @@ def test_index(client):
     html = get(client, "/docs/")
 
     assert "<title>Docs home</title>" in html
-    assert '<h1 id="welcome-to">Welcome to /docs/</h1>' in html
+    assert '<h1 id="welcome-to-requestpath">Welcome to /docs/</h1>' in html
     assert '<a href="/docs/guides/setup/">Setup</a> How to start' in html
     assert html.index("/docs/guides/usage/") < html.index("/docs/guides/setup/")
     assert "Secret" not in html

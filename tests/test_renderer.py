@@ -5,7 +5,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.template import Context
 
 from dj_md.documents import compile_markdown
-from dj_md.renderer import convert, validate_extensions
+from dj_md.renderer import convert_markdown, validate_extensions
 
 
 def render(text, context=None, **kwargs):
@@ -85,6 +85,12 @@ def test_highlighting():
     )
 
 
+def test_code_css_class():
+    content, _ = convert_markdown("```python\nx = 1\n```", code_css_class="codehilite")
+
+    assert content.startswith('<div class="codehilite"><pre>')
+
+
 def test_alert():
     assert render("> [!NOTE]\n> hi") == (
         '<blockquote class="markdown-alert markdown-alert-note">\n'
@@ -103,13 +109,14 @@ def test_alert():
         ("## T {.big}", ["t"]),
         ("> ## T\n\n- # U", ["t", "u"]),
         ("## 🎉", ["section"]),
-        ("## Hi {{ name }}", ["hi"]),
+        ("## Hi {{ name }}", ["hi-name"]),
+        ("# {{ title }}", ["title"]),
         ("```\n# not a heading\n```", []),
         ("## T\r\n\r\n## U\r\n", ["t", "u"]),
     ],
 )
 def test_heading_ids(text, ids):
-    content, toc = convert(text)
+    content, toc = convert_markdown(text)
 
     assert re.findall(r'<h\d id="([^"]+)"', content) == ids
     assert re.findall(r'href="#([^"]+)"', toc) == ids
@@ -117,17 +124,17 @@ def test_heading_ids(text, ids):
 
 
 def test_toc_nesting():
-    _, toc = convert("## A\n\n### B\n\n#### C\n\n## D & `{{ x }}`\n\n# E")
+    _, toc = convert_markdown("## A\n\n### B\n\n#### C\n\n## D & `{{ x }}`\n\n# E")
 
     assert toc == (
         '<ul><li><a href="#a">A</a><ul><li><a href="#b">B</a><ul><li><a href="#c">C</a></li></ul></li></ul></li>'
-        '<li><a href="#d">D &amp; <code>&#123;&#123; x &#125;&#125;</code></a></li>'
+        '<li><a href="#d-x">D &amp; <code>&#123;&#123; x &#125;&#125;</code></a></li>'
         '<li><a href="#e">E</a></li></ul>'
     )
 
 
 def test_toc_skipped_levels():
-    _, toc = convert("# A\n\n### B\n\n## C\n\n# D")
+    _, toc = convert_markdown("# A\n\n### B\n\n## C\n\n# D")
 
     assert toc.count("<ul>") == toc.count("</ul>")
     assert toc.count("<li>") == toc.count("</li>") == 4
@@ -145,16 +152,19 @@ def test_toc_skipped_levels():
     ],
 )
 def test_wikilinks(text, href):
-    content, _ = convert(text, extensions=frozenset(["wikilinks"]), root_url="/docs/")
+    content, _ = convert_markdown(text, extensions=frozenset(["wikilinks"]), root_url="/docs/")
 
     assert f'<a href="{href}">' in content
 
 
 def test_wikilinks_are_off_by_default():
-    assert convert("[[setup]]")[0] == "<p>[[setup]]</p>\n"
+    assert convert_markdown("[[setup]]")[0] == "<p>[[setup]]</p>\n"
 
 
 def test_unknown_extension():
+    with pytest.raises(ImproperlyConfigured, match="emoji"):
+        convert_markdown("", extensions=["emoji"])
+
     with pytest.raises(ImproperlyConfigured, match="emoji"):
         validate_extensions(["emoji"])
 
@@ -211,16 +221,18 @@ def test_bare_urls(text, expected):
     ],
 )
 def test_markdown_links(link, href):
-    content, _ = convert(f"[a]({link})", root_url="/docs/", source_path="guides/setup.md")
+    content, _ = convert_markdown(f"[a]({link})", root_url="/docs/", source_path="guides/setup.md")
 
     assert content == f'<p><a href="{href}">a</a></p>\n'
 
 
 def test_markdown_reference_links():
-    content, _ = convert("[a][b]\n\n[b]: usage.md", root_url="/docs/", source_path="index.md")
+    content, _ = convert_markdown(
+        "[a][b]\n\n[b]: usage.md", root_url="/docs/", source_path="index.md"
+    )
 
     assert 'href="/docs/usage/"' in content
 
 
 def test_markdown_links_without_a_folder():
-    assert 'href="usage.md"' in convert("[a](usage.md)")[0]
+    assert 'href="usage.md"' in convert_markdown("[a](usage.md)")[0]

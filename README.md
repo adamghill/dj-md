@@ -122,6 +122,18 @@ context = {"docs": MarkdownFolder(BASE_DIR / "docs", root_url="/docs/")}
 {% md_pages "articles" folder=docs as articles %}
 ```
 
+## Use in Python
+
+`convert_markdown` is for libraries that find and render files themselves.
+
+```python
+from dj_md import convert_markdown
+
+content, toc = convert_markdown("# Hi {{ name }}", code_css_class="codehilite")
+```
+
+`content` and `toc` are Django template source, so render them with a template engine. With `django_tags=False`, they are HTML. Frontmatter isn't parsed.
+
 ## Styles
 
 `dj_md/dj_md.css` has styles for alerts and highlighted code, including dark mode.

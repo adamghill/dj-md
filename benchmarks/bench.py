@@ -16,7 +16,7 @@ settings.configure(SECRET_KEY="bench", INSTALLED_APPS=["dj_md"])
 django.setup()
 
 from dj_md import MarkdownFolder
-from dj_md.renderer import convert
+from dj_md.renderer import convert_markdown
 
 PAGES = 100
 
@@ -44,7 +44,7 @@ def main():
 
         folder = MarkdownFolder(Path(directory))
 
-        print(f"convert README.md: {median_ms(lambda: convert(text)):.2f} ms")
+        print(f"convert README.md: {median_ms(lambda: convert_markdown(text)):.2f} ms")
         print(f"list {PAGES} pages: {median_ms(lambda: folder.pages(order_by='-date')):.2f} ms")
 
 

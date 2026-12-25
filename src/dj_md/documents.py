@@ -7,7 +7,7 @@ import frontmatter
 from django.template import Context, Engine, Origin, Template
 from django.utils.safestring import SafeString, mark_safe
 
-from dj_md.renderer import convert
+from dj_md.renderer import convert_markdown
 
 
 @lru_cache(maxsize=2048)
@@ -58,7 +58,7 @@ def _compile(
     root_url: str,
     source_path: str | None,
 ) -> Document:
-    content, toc = convert(
+    content, toc = convert_markdown(
         body,
         django_tags=django_tags,
         extensions=extensions,
