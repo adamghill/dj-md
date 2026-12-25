@@ -1,0 +1,230 @@
+"""Convert Markdown to HTML. This is the only module that knows about `pyromark`."""
+
+import re
+from collections.abc import Iterable
+from html import escape
+from urllib.parse import quote
+
+import pyromark
+from django.core.exceptions import ImproperlyConfigured
+from django.template.base import tag_re
+from django.utils.text import slugify
+from pygments import highlight
+from pygments.formatters import HtmlFormatter
+from pygments.lexers import get_lexer_by_name
+from pygments.util import ClassNotFound
+
+from dj_md.placeholders import Placeholders, escape_braces
+
+BASE_OPTIONS = (
+    pyromark.Options.ENABLE_TABLES
+    | pyromark.Options.ENABLE_FOOTNOTES
+    | pyromark.Options.ENABLE_STRIKETHROUGH
+    | pyromark.Options.ENABLE_TASKLISTS
+    | pyromark.Options.ENABLE_GFM
+    | pyromark.Options.ENABLE_HEADING_ATTRIBUTES
+)
+
+EXTENSIONS = {
+    "definition_lists": pyromark.Options.ENABLE_DEFINITION_LIST,
+    "math": pyromark.Options.ENABLE_MATH,
+    "wikilinks": pyromark.Options.ENABLE_WIKILINKS,
+}
+
+ALERT_RE = re.compile(r'<blockquote class="markdown-alert-(\w+)">')
+FORMATTER = HtmlFormatter(cssclass="highlight", wrapcode=True)
+
+Heading = tuple[int, str, str]  # level, id, title HTML
+Edit = tuple[int, int, str]  # start byte, end byte, replacement
+
+
+def validate_extensions(extensions: Iterable[str]) -> frozenset[str]:
+    if unknown := set(extensions) - set(EXTENSIONS):
+        raise ImproperlyConfigured(
+            f"Unknown Markdown extensions: {', '.join(sorted(unknown))}. Available: {', '.join(EXTENSIONS)}."
+        )
+
+    return frozenset(extensions)
+
+
+def page_url(root_url: str, slug: str) -> str:
+    return f"{root_url}{quote(slug)}/" if slug else root_url
+
+
+def convert(
+    text: str, *, django_tags: bool = True, extensions: frozenset[str] = frozenset(), root_url: str = ""
+) -> tuple[str, str]:
+    """Convert Markdown to `(content, toc)` HTML.
+
+    With `django_tags`, both are Django template source which still needs to be rendered.
+    """
+
+    text = text.replace("\r\n", "\n")
+    placeholders = Placeholders(text)
+
+    if django_tags:
+        text = placeholders.mask(text)
+
+    options = BASE_OPTIONS
+    for extension in extensions:
+        options |= EXTENSIONS[extension]
+
+    text, headings = _prepare(text, options, placeholders, root_url)
+
+    def _highlight(language: str | None, code: str) -> str:
+        html = _highlight_code(placeholders.restore(language or ""), placeholders.restore(code))
+
+        return escape_braces(html) if django_tags else html
+
+    content = pyromark.html(text, options=options, highlight=_highlight)
+    content = ALERT_RE.sub(_alert, content)
+    toc = _build_toc(headings)
+
+    if django_tags:
+        return placeholders.restore_html(content), placeholders.restore_html(toc)
+
+    return content, toc
+
+
+def _alert(match: re.Match) -> str:
+    kind = match[1]
+
+    return (
+        f'<blockquote class="markdown-alert markdown-alert-{kind}">\n'
+        f'<p class="markdown-alert-title">{kind.capitalize()}</p>'
+    )
+
+
+def _highlight_code(language: str, code: str) -> str:
+    if language:
+        # Plain HTML highlighting ignores Django syntax
+        lexer_name = "html+django" if language == "html" and tag_re.search(code) else language
+
+        try:
+            return str(highlight(code, get_lexer_by_name(lexer_name), FORMATTER))
+        except ClassNotFound:
+            pass
+
+    css_class = f' class="language-{escape(language)}"' if language else ""
+
+    return f"<pre><code{css_class}>{escape(code)}</code></pre>\n"
+
+
+def _prepare(
+    text: str, options: pyromark.Options, placeholders: Placeholders, root_url: str
+) -> tuple[str, list[Heading]]:
+    """Add an id to every heading and point wikilinks at real URLs by editing the Markdown source."""
+
+    source = text.encode()
+    events = list(pyromark.events_with_range(text, options=options))
+
+    # Ids chosen by the author always win over generated ones
+    used_ids: set[str] = set()
+    for event, _ in events:
+        match event:
+            case {"Start": {"Heading": {"id": str(author_id)}}}:
+                used_ids.add(author_id)
+
+    headings: list[Heading] = []
+    edits: list[Edit] = []
+    heading_id: str | None = None
+    has_attributes = in_heading = False
+    title_text = title_html = ""
+
+    for event, byte_range in events:
+        start, end = byte_range["start"], byte_range["end"]
+
+        match event:
+            case {"Start": {"Link": {"link_type": {"WikiLink": _}}}}:
+                if edit := _wikilink_edit(source, start, end, root_url):
+                    edits.append(edit)
+            case {"Start": {"Heading": heading}}:
+                heading_id = heading["id"]
+                has_attributes = bool(heading["classes"] or heading["attrs"])
+                in_heading = True
+                title_text = title_html = ""
+            case {"End": {"Heading": level}}:
+                if not heading_id:
+                    heading_id = _unique_id(slugify(placeholders.remove(title_text)) or "section", used_ids)
+                    edits.append(_heading_edit(source, start, end, heading_id, has_attributes=has_attributes))
+
+                headings.append((int(level[1:]), heading_id, title_html.strip()))
+                in_heading = False
+            case {"Text": str(text_)} if in_heading:
+                title_text += text_
+                title_html += escape(text_)
+            case {"Code": str(code)} if in_heading:
+                title_text += code
+                title_html += f"<code>{escape(code)}</code>"
+            case "SoftBreak" | "HardBreak" if in_heading:
+                title_text += " "
+                title_html += " "
+
+    for start, end, replacement in sorted(edits, reverse=True):
+        source = source[:start] + replacement.encode() + source[end:]
+
+    return source.decode(), headings
+
+
+def _unique_id(base: str, used_ids: set[str]) -> str:
+    heading_id = base
+    count = 1
+
+    while heading_id in used_ids:
+        heading_id = f"{base}-{count}"
+        count += 1
+
+    used_ids.add(heading_id)
+
+    return heading_id
+
+
+def _heading_edit(source: bytes, start: int, end: int, heading_id: str, *, has_attributes: bool) -> Edit:
+    lines = source[start:end].rstrip().split(b"\n")
+
+    # The last line of `Title\n---` is the underline
+    if not lines[0].startswith(b"#") and len(lines) > 1:
+        lines.pop()
+
+    position = start + len(b"\n".join(lines).rstrip())
+
+    if has_attributes and source[:position].endswith(b"}"):
+        return (position - 1, position - 1, f" #{heading_id}")
+
+    return (position, position, f" {{#{heading_id}}}")
+
+
+def _wikilink_edit(source: bytes, start: int, end: int, root_url: str) -> Edit | None:
+    """Change `[[guides/setup#install|Setup]]` to `[Setup](</docs/guides/setup/#install>)`."""
+
+    target, _, label = source[start:end].decode().removeprefix("[[").removesuffix("]]").partition("|")
+    path, hash_, fragment = target.strip().partition("#")
+
+    if not path or path.startswith("/") or "://" in path:
+        return None
+
+    slug = path.removesuffix(".md")
+    slug = "" if slug == "index" else slug.removesuffix("/index")
+
+    return (start, end, f"[{label or target}](<{page_url(root_url, slug)}{hash_}{fragment}>)")
+
+
+def _build_toc(headings: list[Heading]) -> str:
+    html = ""
+    levels: list[int] = []
+
+    for level, heading_id, title in headings:
+        while len(levels) > 1 and level < levels[-1]:
+            html += "</li></ul>"
+            levels.pop()
+
+        if not levels or level > levels[-1]:
+            html += "<ul>"
+            levels.append(level)
+        else:
+            html += "</li>"
+            levels[-1] = level
+
+        html += f'<li><a href="#{escape(heading_id)}">{title}</a>'
+
+    return html + "</li></ul>" * len(levels)
