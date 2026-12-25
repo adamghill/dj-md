@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# tooling
+.nox/
+.pytest_cache/
+.coverage
+.ruff_cache/
+.hypothesis/
+.cache/
+bench*.json
+
+# editor
+.idea/
+.vscode/

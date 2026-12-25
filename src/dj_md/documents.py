@@ -59,7 +59,11 @@ def _compile(
     source_path: str | None,
 ) -> Document:
     content, toc = convert(
-        body, django_tags=django_tags, extensions=extensions, root_url=root_url, source_path=source_path
+        body,
+        django_tags=django_tags,
+        extensions=extensions,
+        root_url=root_url,
+        source_path=source_path,
     )
 
     if not django_tags:

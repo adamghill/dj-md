@@ -39,5 +39,10 @@ def markdown_urls(
 
     return [
         path("", markdown_page, kwargs, name=name),
-        path("<path:slug>/" if settings.APPEND_SLASH else "<path:slug>", markdown_page, kwargs, name=name),
+        path(
+            "<path:slug>/" if settings.APPEND_SLASH else "<path:slug>",
+            markdown_page,
+            kwargs,
+            name=name,
+        ),
     ]

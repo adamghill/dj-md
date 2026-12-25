@@ -1,4 +1,5 @@
 import pytest
+import yaml
 from django.core.exceptions import ImproperlyConfigured
 from django.template import Context, Template, TemplateDoesNotExist, TemplateSyntaxError
 from django.urls import include, path, reverse
@@ -49,7 +50,17 @@ def test_django_tags_disabled(client):
 
 @pytest.mark.parametrize(
     "path",
-    ["nope", "index", "guides/index", ".hidden", "../outside", "%2e%2e/outside", "guides//setup", "a%00b", "x" * 5000],
+    [
+        "nope",
+        "index",
+        "guides/index",
+        ".hidden",
+        "../outside",
+        "%2e%2e/outside",
+        "guides//setup",
+        "a%00b",
+        "x" * 5000,
+    ],
 )
 def test_not_found(client, path):
     get(client, f"/docs/{path}/", status=404)
@@ -101,7 +112,7 @@ def test_pages_missing_directory():
 def test_invalid_frontmatter_names_the_file(tmp_path):
     (tmp_path / "bad.md").write_text("---\na: [\n---\n")
 
-    with pytest.raises(Exception) as e:
+    with pytest.raises(yaml.YAMLError) as e:
         MarkdownFolder(tmp_path).get("bad")
 
     assert "bad.md" in e.value.__notes__[0]
@@ -119,7 +130,10 @@ def render(source, **context):
 def test_include_md():
     html = render('{% include_md "snippets/pricing.md" %}|{{ plan }}', user="<ann>")
 
-    assert html == "<p><strong>Free</strong> for &lt;ann&gt;, use <code>&#123;&#123; plan &#125;&#125;</code></p>\n|"
+    assert (
+        html
+        == "<p><strong>Free</strong> for &lt;ann&gt;, use <code>&#123;&#123; plan &#125;&#125;</code></p>\n|"
+    )
 
 
 def test_include_md_kwargs_override_frontmatter():
@@ -134,7 +148,10 @@ def test_include_md_missing():
 def test_md_pages_with_folder():
     folder = MarkdownFolder(BASE_DIR / "docs", root_url="/d/")
 
-    assert render('{% md_pages "guides" folder=folder as p %}{{ p.0.url }}', folder=folder) == "/d/guides/setup/"
+    assert (
+        render('{% md_pages "guides" folder=folder as p %}{{ p.0.url }}', folder=folder)
+        == "/d/guides/setup/"
+    )
 
 
 def test_md_pages_without_folder():

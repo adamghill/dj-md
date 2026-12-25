@@ -75,7 +75,9 @@ class MarkdownFolder:
         parts = slug.split("/") if slug else []
 
         # `index` is served from its parent's URL; hidden files are never served
-        if any(not part or part.startswith(".") for part in parts) or (parts and parts[-1] == "index"):
+        if any(not part or part.startswith(".") for part in parts) or (
+            parts and parts[-1] == "index"
+        ):
             return None
 
         for name in (f"{slug}.md", f"{slug}/index.md") if slug else ("index.md",):
@@ -92,14 +94,19 @@ class MarkdownFolder:
         root = self.directory.resolve()
 
         if not base.is_relative_to(root) or not base.is_dir():
-            raise FileNotFoundError(f"Markdown directory does not exist: {self.directory / directory}")
+            raise FileNotFoundError(
+                f"Markdown directory does not exist: {self.directory / directory}"
+            )
 
         pages = []
 
         for path in base.rglob("*.md"):
             relative_path = path.relative_to(root)
 
-            if any(part.startswith(".") for part in relative_path.parts) or path == base / "index.md":
+            if (
+                any(part.startswith(".") for part in relative_path.parts)
+                or path == base / "index.md"
+            ):
                 continue
 
             page = self.get(path_to_slug(relative_path.as_posix()))
@@ -110,7 +117,9 @@ class MarkdownFolder:
 
         key = order_by.removeprefix("-")
         pages.sort(key=lambda page: page.slug)
-        pages.sort(key=lambda page: _sort_key(getattr(page, key, None)), reverse=order_by.startswith("-"))
+        pages.sort(
+            key=lambda page: _sort_key(getattr(page, key, None)), reverse=order_by.startswith("-")
+        )
 
         return pages
 
@@ -129,4 +138,11 @@ class MarkdownFolder:
     def _load(self, path: Path, slug: str) -> Page:
         metadata, body = parse_frontmatter(path.read_text(encoding="utf-8"), str(path))
 
-        return Page(slug=slug, path=path, url=page_url(self.root_url, slug), folder=self, metadata=metadata, body=body)
+        return Page(
+            slug=slug,
+            path=path,
+            url=page_url(self.root_url, slug),
+            folder=self,
+            metadata=metadata,
+            body=body,
+        )

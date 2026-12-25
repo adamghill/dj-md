@@ -38,4 +38,8 @@ def markdown_page(
     content = document.render_content(RequestContext(request, context))
     toc = document.render_toc(RequestContext(request, context))
 
-    return render(request, page.metadata.get("template") or template, {**context, "content": content, "toc": toc})
+    return render(
+        request,
+        page.metadata.get("template") or template,
+        {**context, "content": content, "toc": toc},
+    )

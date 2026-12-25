@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0
+## Unreleased
 
-- Serve a folder of Markdown files with `markdown_urls`.
-- `include_md` and `md_pages` template tags.
+- Add `markdown_urls` to serve a folder of Markdown files.
+- Add the `include_md` and `md_pages` template tags.

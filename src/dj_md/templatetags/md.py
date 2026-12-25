@@ -31,6 +31,7 @@ def include_md(context: Context, name: str, **kwargs) -> SafeString:
         {% include_md "snippets/pricing.md" plan="Pro" %}
     """
 
+    assert context.template is not None, "set while a template is rendering"
     engine = context.template.engine
     text, path = _read_template(engine, name)
     metadata, body = parse_frontmatter(text, path)
@@ -42,7 +43,10 @@ def include_md(context: Context, name: str, **kwargs) -> SafeString:
 
 @register.simple_tag(takes_context=True)
 def md_pages(
-    context: Context, directory: str = "", order_by: str = "slug", folder: MarkdownFolder | None = None
+    context: Context,
+    directory: str = "",
+    order_by: str = "slug",
+    folder: MarkdownFolder | None = None,
 ) -> list[Page]:
     """List the pages in a directory. Defaults to the folder that the current page is from.
 
@@ -54,7 +58,9 @@ def md_pages(
         page = context.get("page")
 
         if not isinstance(page, Page):
-            raise TemplateSyntaxError("'md_pages' requires `folder` when it is not used in a Markdown page.")
+            raise TemplateSyntaxError(
+                "'md_pages' requires `folder` when it is not used in a Markdown page."
+            )
 
         folder = page.folder
 
