@@ -2,4 +2,5 @@
 
 ## 0.1.0
 
-- Initial functionality.
+- Serve a folder of Markdown files with `markdown_urls`.
+- `include_md` and `md_pages` template tags.

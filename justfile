@@ -1,7 +1,7 @@
 import? 'adamghill.justfile'
 import? '../dotfiles/just/justfile'
 
-src := "src/dj_app_template"
+src := "src/dj_md"
 
 # List commands
 _default:

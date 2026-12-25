@@ -1,0 +1,149 @@
+import re
+
+import pytest
+from django.core.exceptions import ImproperlyConfigured
+from django.template import Context
+
+from dj_md.documents import compile_markdown
+from dj_md.renderer import convert, validate_extensions
+
+
+def render(text, context=None, **kwargs):
+    return compile_markdown(text, "test.md", **kwargs).render_content(Context(context or {})).strip()
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('Go {% url "home" %} now', "<p>Go /home/ now</p>"),
+        ('[a]({% url "home" %})', '<p><a href="/home/">a</a></p>'),
+        ('Hi {{ nope|default:"you" }}', "<p>Hi you</p>"),
+        ("**{{ name|upper }}**", "<p><strong>ANN</strong></p>"),
+        ("{% if name %}\n\nyes\n\n{% endif %}", "<p>yes</p>"),
+        ("a {# comment #}b", "<p>a b</p>"),
+        ("{# comment #}", ""),
+        ("Hi {{ html }}", "<p>Hi &lt;b&gt;</p>"),
+        ("\\{\\{ name \\}\\}", "<p>&#123;&#123; name &#125;&#125;</p>"),
+        ("&#123;% if %}", "<p>&#123;% if %&#125;</p>"),
+        ("djmdtag0z {{ name }}", "<p>djmdtag0z ann</p>"),
+        (
+            '<div class="{% if name %}on{% endif %}">\n\n**b**\n\n</div>',
+            '<div class="on">\n<p><strong>b</strong></p>\n</div>',
+        ),
+        ("<!--\n{% if name %}\n{% endif %}\n-->\nhi", "<!--\n\n\n-->\n<p>hi</p>"),
+    ],
+)
+def test_django_tags(text, expected):
+    assert render(text, {"name": "ann", "html": "<b>"}) == expected
+
+
+def test_filter_in_table():
+    assert "<td>ANN</td><td>z</td>" in render("| a | b |\n|---|---|\n| {{ name|upper }} | z |", {"name": "ann"})
+
+
+def test_loop_around_list():
+    html = render("{% for x in xs %}\n- i{{ x }}\n{% endfor %}", {"xs": [1, 2]})
+
+    assert re.sub(r"\s", "", html) == "<ul><li>i1</li></ul><ul><li>i2</li></ul>"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "`{{ name }} {% bad %}`",
+        "```\n{{ name }}\n{% bad %}\n```",
+        "```python\n{{ name }}\n{% bad %}\n```",
+        "```html\n{{ name }}\n{% bad %}\n```",
+        "```nonsense\n{{ name }}\n{% bad %}\n```",
+        "    {{ name }}\n    {% bad %}",
+    ],
+)
+def test_tags_in_code_are_literal(text):
+    html = render(text, {"name": "ann"})
+    displayed = re.sub(r"<[^>]+>", "", html).replace("&#123;", "{").replace("&#125;", "}")
+
+    assert "ann" not in html
+    assert displayed.split() == ["{{", "name", "}}", "{%", "bad", "%}"]
+
+
+def test_django_tags_disabled():
+    assert render("{{ name }} {% bad %}", {"name": "ann"}, django_tags=False) == "<p>{{ name }} {% bad %}</p>"
+
+
+def test_highlighting():
+    assert '<div class="highlight">' in render("```python\nx = 1\n```")
+    assert render("```nonsense\n<b>\n```") == '<pre><code class="language-nonsense">&lt;b&gt;\n</code></pre>'
+
+
+def test_alert():
+    assert render("> [!NOTE]\n> hi") == (
+        '<blockquote class="markdown-alert markdown-alert-note">\n'
+        '<p class="markdown-alert-title">Note</p>\n<p>hi</p>\n</blockquote>'
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "ids"),
+    [
+        ("# Héllo *big* world", ["hello-big-world"]),
+        ("## T ##", ["t"]),
+        ("One\ntwo\n---", ["one-two"]),
+        ("## T\n\n## T\n\n## T", ["t", "t-1", "t-2"]),
+        ("## T\n\n## Other {#t}", ["t-1", "t"]),
+        ("## T {.big}", ["t"]),
+        ("> ## T\n\n- # U", ["t", "u"]),
+        ("## 🎉", ["section"]),
+        ("## Hi {{ name }}", ["hi"]),
+        ("```\n# not a heading\n```", []),
+        ("## T\r\n\r\n## U\r\n", ["t", "u"]),
+    ],
+)
+def test_heading_ids(text, ids):
+    content, toc = convert(text)
+
+    assert re.findall(r'<h\d id="([^"]+)"', content) == ids
+    assert re.findall(r'href="#([^"]+)"', toc) == ids
+    assert "{#" not in content
+
+
+def test_toc_nesting():
+    _, toc = convert("## A\n\n### B\n\n#### C\n\n## D & `{{ x }}`\n\n# E")
+
+    assert toc == (
+        '<ul><li><a href="#a">A</a><ul><li><a href="#b">B</a><ul><li><a href="#c">C</a></li></ul></li></ul></li>'
+        '<li><a href="#d">D &amp; <code>&#123;&#123; x &#125;&#125;</code></a></li>'
+        '<li><a href="#e">E</a></li></ul>'
+    )
+
+
+def test_toc_skipped_levels():
+    _, toc = convert("# A\n\n### B\n\n## C\n\n# D")
+
+    assert toc.count("<ul>") == toc.count("</ul>")
+    assert toc.count("<li>") == toc.count("</li>") == 4
+
+
+@pytest.mark.parametrize(
+    ("text", "href"),
+    [
+        ("[[setup]]", "/docs/setup/"),
+        ("[[a/setup.md#x|S]]", "/docs/a/setup/#x"),
+        ("[[index|S]]", "/docs/"),
+        ("[[My Page]]", "/docs/My%20Page/"),
+        ("[[https://example.com|S]]", "https://example.com"),
+        ("| a |\n|---|\n| [[setup]] |", "/docs/setup/"),
+    ],
+)
+def test_wikilinks(text, href):
+    content, _ = convert(text, extensions=frozenset(["wikilinks"]), root_url="/docs/")
+
+    assert f'<a href="{href}">' in content
+
+
+def test_wikilinks_are_off_by_default():
+    assert convert("[[setup]]")[0] == "<p>[[setup]]</p>\n"
+
+
+def test_unknown_extension():
+    with pytest.raises(ImproperlyConfigured, match="emoji"):
+        validate_extensions(["emoji"])
