@@ -12,7 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.template.base import tag_re
 from django.utils.text import slugify
 from pygments import highlight
-from pygments.formatters import HtmlFormatter
+from pygments.formatters.html import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
@@ -196,15 +196,19 @@ def _prepare(
             case {"Start": {"Link": {"link_type": {"WikiLink": _}}}}:
                 if edit := _wikilink_edit(source, start, end, root_url):
                     edits.append(edit)
-            case {"Start": {"Heading": heading}}:
-                heading_id = heading["id"]
-                has_attributes = bool(heading["classes"] or heading["attrs"])
+            case {"Start": {"Heading": {"id": id_, "classes": classes, "attrs": attrs}}}:
+                heading_id = str(id_) if id_ else None
+                has_attributes = bool(classes or attrs)
                 in_heading = True
                 title_text = title_html = ""
-            case {"End": {"Heading": level}}:
+            case {"End": {"Heading": str(level)}}:
                 if not heading_id:
-                    heading_id = _unique_id(slugify(placeholders.remove(title_text)) or "section", used_ids)
-                    edits.append(_heading_edit(source, start, end, heading_id, has_attributes=has_attributes))
+                    heading_id = _unique_id(
+                        slugify(placeholders.remove(title_text)) or "section", used_ids
+                    )
+                    edits.append(
+                        _heading_edit(source, start, end, heading_id, has_attributes=has_attributes)
+                    )
 
                 headings.append((int(level[1:]), heading_id, title_html.strip()))
                 in_heading = False
@@ -237,7 +241,9 @@ def _unique_id(base: str, used_ids: set[str]) -> str:
     return heading_id
 
 
-def _heading_edit(source: bytes, start: int, end: int, heading_id: str, *, has_attributes: bool) -> Edit:
+def _heading_edit(
+    source: bytes, start: int, end: int, heading_id: str, *, has_attributes: bool
+) -> Edit:
     lines = source[start:end].rstrip().split(b"\n")
 
     # The last line of `Title\n---` is the underline
@@ -267,9 +273,13 @@ def _bare_url_edits(source: bytes, start: int, end: int, placeholders: Placehold
         # Markdown syntax can end the text early, e.g. the emphasis in `https://example.com/_a_/`
         url_start = start + len(text[: match.start()].encode())
         line = source[url_start:].partition(b"\n")[0].decode()
-        url = placeholders.before_block_tag(URL_RE.match(line)[0])  # type: ignore[index]
+        full_match = URL_RE.match(line)
+        assert full_match, "the line starts with the URL that was just found"
+        url = placeholders.before_block_tag(full_match[0])
 
-        while url.endswith(tuple("?!.,:;*_~'\"")) or (url.endswith(")") and url.count(")") > url.count("(")):
+        while url.endswith(tuple("?!.,:;*_~'\"")) or (
+            url.endswith(")") and url.count(")") > url.count("(")
+        ):
             url = url[:-1]
 
         if url.partition("://")[2]:
@@ -281,13 +291,19 @@ def _bare_url_edits(source: bytes, start: int, end: int, placeholders: Placehold
 def _wikilink_edit(source: bytes, start: int, end: int, root_url: str) -> Edit | None:
     """Change `[[guides/setup#install|Setup]]` to `[Setup](</docs/guides/setup/#install>)`."""
 
-    target, _, label = source[start:end].decode().removeprefix("[[").removesuffix("]]").partition("|")
+    target, _, label = (
+        source[start:end].decode().removeprefix("[[").removesuffix("]]").partition("|")
+    )
     path, hash_, fragment = target.strip().partition("#")
 
     if not path or path.startswith("/") or "://" in path:
         return None
 
-    return (start, end, f"[{label or target}](<{page_url(root_url, path_to_slug(path))}{hash_}{fragment}>)")
+    return (
+        start,
+        end,
+        f"[{label or target}](<{page_url(root_url, path_to_slug(path))}{hash_}{fragment}>)",
+    )
 
 
 def _build_toc(headings: list[Heading]) -> str:

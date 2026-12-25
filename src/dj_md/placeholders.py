@@ -75,7 +75,9 @@ class Placeholders:
         html = tag_re.sub(lambda match: escape_braces(match[0]), html)
 
         def _restore_code(match: re.Match) -> str:
-            code = self._any_re.sub(lambda tag: escape_braces(escape(self.tags[int(tag[1])])), match[2])
+            code = self._any_re.sub(
+                lambda tag: escape_braces(escape(self.tags[int(tag[1])])), match[2]
+            )
 
             return f"{match[1]}{code}{match[3]}"
 

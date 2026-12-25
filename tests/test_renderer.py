@@ -9,7 +9,9 @@ from dj_md.renderer import convert, validate_extensions
 
 
 def render(text, context=None, **kwargs):
-    return compile_markdown(text, "test.md", **kwargs).render_content(Context(context or {})).strip()
+    return (
+        compile_markdown(text, "test.md", **kwargs).render_content(Context(context or {})).strip()
+    )
 
 
 @pytest.mark.parametrize(
@@ -38,7 +40,9 @@ def test_django_tags(text, expected):
 
 
 def test_filter_in_table():
-    assert "<td>ANN</td><td>z</td>" in render("| a | b |\n|---|---|\n| {{ name|upper }} | z |", {"name": "ann"})
+    assert "<td>ANN</td><td>z</td>" in render(
+        "| a | b |\n|---|---|\n| {{ name|upper }} | z |", {"name": "ann"}
+    )
 
 
 def test_loop_around_list():
@@ -67,12 +71,18 @@ def test_tags_in_code_are_literal(text):
 
 
 def test_django_tags_disabled():
-    assert render("{{ name }} {% bad %}", {"name": "ann"}, django_tags=False) == "<p>{{ name }} {% bad %}</p>"
+    assert (
+        render("{{ name }} {% bad %}", {"name": "ann"}, django_tags=False)
+        == "<p>{{ name }} {% bad %}</p>"
+    )
 
 
 def test_highlighting():
     assert '<div class="highlight">' in render("```python\nx = 1\n```")
-    assert render("```nonsense\n<b>\n```") == '<pre><code class="language-nonsense">&lt;b&gt;\n</code></pre>'
+    assert (
+        render("```nonsense\n<b>\n```")
+        == '<pre><code class="language-nonsense">&lt;b&gt;\n</code></pre>'
+    )
 
 
 def test_alert():
@@ -157,12 +167,18 @@ def test_unknown_extension():
         ("**https://a.com**", '<strong><a href="https://a.com">https://a.com</a></strong>'),
         ("https://a.com/_b_/c", '<a href="https://a.com/_b_/c">https://a.com/_b_/c</a>'),
         ("é https://a.com/é", '<a href="https://a.com/%C3%A9">https://a.com/é</a>'),
-        ("https://a.com https://b.com", '<a href="https://a.com">https://a.com</a> <a href="https://b.com">'),
+        (
+            "https://a.com https://b.com",
+            '<a href="https://a.com">https://a.com</a> <a href="https://b.com">',
+        ),
         ("https://a.com/?x=1&y=2", '<a href="https://a.com/?x=1&amp;y=2">'),
         ("| a |\n|---|\n|https://a.com|", '<td><a href="https://a.com">https://a.com</a></td>'),
         ("## https://a.com", '<h2 id="httpsacom"><a href="https://a.com">https://a.com</a></h2>'),
         ("https://a.com/{{ name }}", '<a href="https://a.com/ann">https://a.com/ann</a>'),
-        ("{% if name %}https://a.com{% endif %}", '<p><a href="https://a.com">https://a.com</a></p>'),
+        (
+            "{% if name %}https://a.com{% endif %}",
+            '<p><a href="https://a.com">https://a.com</a></p>',
+        ),
         # Not links
         ("`https://a.com`", "<p><code>https://a.com</code></p>"),
         ("```\nhttps://a.com\n```", "<pre><code>https://a.com\n</code></pre>"),

@@ -15,7 +15,7 @@
 
 ## Installation 🚀
 
-Requires Python 3.11+ and Django 4.2+.
+Requires Python 3.11+ and Django 5.2+.
 
 1. `uv add dj-md`
 2. Add `"dj_md"` to `INSTALLED_APPS`
@@ -138,10 +138,14 @@ Only serve Markdown that you trust. Raw HTML in Markdown is not sanitized, and D
 
 Markdown is abbreviated as `md`, which is the same as `Medicinae Doctor`, aka a doctor.
 
-## Test 🧪
+## Development 🧪
 
-`uv run pytest`
+`just sync` sets up the environment and `just check` lints, type-checks, and tests.
 
 ## Inspiration 😍
 
 - [Coltrane](https://github.com/adamghill/coltrane)
+
+## License
+
+[MIT](LICENSE)
