@@ -81,4 +81,8 @@ class Placeholders:
 
             return f"{match[1]}{code}{match[3]}"
 
-        return self.restore(CODE_RE.sub(_restore_code, html))
+        def _restore_tag(match: re.Match) -> str:
+            # GitHub needs the pipe in `{{ name\\|upper }}` to be escaped in a table; Django doesn't allow it
+            return self.tags[int(match[1])].replace("\\|", "|")
+
+        return self._any_re.sub(_restore_tag, CODE_RE.sub(_restore_code, html))
