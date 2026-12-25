@@ -39,6 +39,15 @@ def test_django_tags(text, expected):
     assert render(text, {"name": "ann", "html": "<b>"}) == expected
 
 
+def test_escaped_pipe_in_tag():
+    html = render(
+        "| a |\n|---|\n| {{ name\\|upper }} |\n\n```\n{{ name\\|upper }}\n```", {"name": "ann"}
+    )
+
+    assert "<td>ANN</td>" in html
+    assert "name\\|upper" in html
+
+
 def test_filter_in_table():
     assert "<td>ANN</td><td>z</td>" in render(
         "| a | b |\n|---|---|\n| {{ name|upper }} | z |", {"name": "ann"}
