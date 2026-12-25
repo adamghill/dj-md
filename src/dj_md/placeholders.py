@@ -50,6 +50,15 @@ class Placeholders:
 
         return str(tag_re.sub(lambda match: self._add(match[0]), line))
 
+    def before_block_tag(self, text: str) -> str:
+        """The text up to the first `{% %}` or `{# #}`; variables are kept."""
+
+        for match in self._inline_re.finditer(text):
+            if not self.tags[int(match[1])].startswith("{{"):
+                return text[: match.start()]
+
+        return text
+
     def remove(self, text: str) -> str:
         return self._inline_re.sub("", text)
 

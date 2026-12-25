@@ -5,7 +5,7 @@ from typing import Any
 from django.conf import settings
 
 from dj_md.documents import parse_frontmatter
-from dj_md.renderer import page_url
+from dj_md.renderer import page_url, path_to_slug
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,12 @@ class Page:
             return self.metadata[name]
 
         raise AttributeError(name)
+
+    @property
+    def source_path(self) -> str:
+        """The file's path inside of its folder, e.g. `guides/setup.md`."""
+
+        return self.path.relative_to(self.folder.directory.resolve()).as_posix()
 
     @property
     def title(self) -> str:
@@ -96,8 +102,7 @@ class MarkdownFolder:
             if any(part.startswith(".") for part in relative_path.parts) or path == base / "index.md":
                 continue
 
-            slug = relative_path.with_suffix("").as_posix()
-            page = self.get("" if slug == "index" else slug.removesuffix("/index"))
+            page = self.get(path_to_slug(relative_path.as_posix()))
 
             # `a.md` hides `a/index.md` since they have the same URL
             if page and page.path == path and page.is_visible:

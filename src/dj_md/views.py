@@ -1,6 +1,7 @@
 from pathlib import Path
 from urllib.parse import quote
 
+from django.conf import settings
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.template import RequestContext
@@ -18,14 +19,20 @@ def markdown_page(
     django_tags: bool,
     extensions: frozenset[str],
 ) -> HttpResponse:
-    root_url = quote(request.path.removesuffix(f"{slug}/") if slug else request.path)
+    suffix = f"{slug}/" if settings.APPEND_SLASH else slug
+    root_url = quote(request.path.removesuffix(suffix) if slug else request.path)
     page = MarkdownFolder(directory, root_url=root_url).get(slug)
 
     if page is None or not page.is_visible:
         raise Http404(f"No Markdown page for '{slug}'")
 
     document = compile_markdown(
-        page.body, str(page.path), django_tags=django_tags, extensions=extensions, root_url=root_url
+        page.body,
+        str(page.path),
+        django_tags=django_tags,
+        extensions=extensions,
+        root_url=root_url,
+        source_path=page.source_path,
     )
     context = {**page.metadata, "title": page.title, "slug": page.slug, "page": page}
     content = document.render_content(RequestContext(request, context))
