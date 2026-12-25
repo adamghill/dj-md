@@ -37,7 +37,6 @@ ALERT_RE = re.compile(r'<blockquote class="markdown-alert-(\w+)">')
 # Relative links to other Markdown files; `:` would be a scheme
 MD_LINK_RE = re.compile(r'(<a\s[^>]*?href=")([^"?#:]+\.md)(?=["?#])')
 URL_RE = re.compile(r"https?://[^\s<>|`\\\[\]]+")
-FORMATTER = HtmlFormatter(cssclass="highlight", wrapcode=True)
 
 Heading = tuple[int, str, str]  # level, id, title HTML
 Edit = tuple[int, int, str]  # start byte, end byte, replacement
@@ -69,11 +68,12 @@ def path_to_slug(path: str) -> str:
     return "" if slug == "index" else slug.removesuffix("/index")
 
 
-def convert(
+def convert_markdown(
     text: str,
     *,
     django_tags: bool = True,
-    extensions: frozenset[str] = frozenset(),
+    extensions: Iterable[str] = (),
+    code_css_class: str = "highlight",
     root_url: str = "",
     source_path: str | None = None,
 ) -> tuple[str, str]:
@@ -81,6 +81,8 @@ def convert(
 
     `source_path` is the file's path inside of the served folder. Without it, links to other Markdown files
     are not changed.
+
+    `code_css_class` is for the element around highlighted code.
 
     With `django_tags`, both are Django template source which still needs to be rendered.
     """
@@ -92,13 +94,15 @@ def convert(
         text = placeholders.mask(text)
 
     options = BASE_OPTIONS
-    for extension in extensions:
+    for extension in validate_extensions(extensions):
         options |= EXTENSIONS[extension]
 
     text, headings = _prepare(text, options, placeholders, root_url)
 
     def _highlight(language: str | None, code: str) -> str:
-        html = _highlight_code(placeholders.restore(language or ""), placeholders.restore(code))
+        html = _highlight_code(
+            placeholders.restore(language or ""), placeholders.restore(code), code_css_class
+        )
 
         return escape_braces(html) if django_tags else html
 
@@ -140,19 +144,21 @@ def _link_pages(html: str, placeholders: Placeholders, root_url: str, directory:
     return MD_LINK_RE.sub(_link, html)
 
 
-def _highlight_code(language: str, code: str) -> str:
+def _highlight_code(language: str, code: str, css_class: str) -> str:
     if language:
         # Plain HTML highlighting ignores Django syntax
         lexer_name = "html+django" if language == "html" and tag_re.search(code) else language
 
+        formatter = HtmlFormatter(cssclass=css_class, wrapcode=True)
+
         try:
-            return str(highlight(code, get_lexer_by_name(lexer_name), FORMATTER))
+            return str(highlight(code, get_lexer_by_name(lexer_name), formatter))
         except ClassNotFound:
             pass
 
-    css_class = f' class="language-{escape(language)}"' if language else ""
+    language_class = f' class="language-{escape(language)}"' if language else ""
 
-    return f"<pre><code{css_class}>{escape(code)}</code></pre>\n"
+    return f"<pre><code{language_class}>{escape(code)}</code></pre>\n"
 
 
 def _prepare(
@@ -204,7 +210,7 @@ def _prepare(
             case {"End": {"Heading": str(level)}}:
                 if not heading_id:
                     heading_id = _unique_id(
-                        slugify(placeholders.remove(title_text)) or "section", used_ids
+                        slugify(placeholders.restore(title_text)) or "section", used_ids
                     )
                     edits.append(
                         _heading_edit(source, start, end, heading_id, has_attributes=has_attributes)
