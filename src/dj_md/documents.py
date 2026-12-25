@@ -49,9 +49,18 @@ def _render(source: Template | SafeString, context: Context) -> SafeString:
 
 @lru_cache(maxsize=512)
 def _compile(
-    body: str, name: str, *, engine: Engine, django_tags: bool, extensions: frozenset[str], root_url: str
+    body: str,
+    name: str,
+    *,
+    engine: Engine,
+    django_tags: bool,
+    extensions: frozenset[str],
+    root_url: str,
+    source_path: str | None,
 ) -> Document:
-    content, toc = convert(body, django_tags=django_tags, extensions=extensions, root_url=root_url)
+    content, toc = convert(
+        body, django_tags=django_tags, extensions=extensions, root_url=root_url, source_path=source_path
+    )
 
     if not django_tags:
         return Document(content=mark_safe(content), toc=mark_safe(toc))  # noqa: S308
@@ -70,6 +79,7 @@ def compile_markdown(
     django_tags: bool = True,
     extensions: Iterable[str] = (),
     root_url: str = "",
+    source_path: str | None = None,
 ) -> Document:
     """Convert Markdown, reusing the previous result when the text and options have not changed."""
 
@@ -80,4 +90,5 @@ def compile_markdown(
         django_tags=django_tags,
         extensions=frozenset(extensions),
         root_url=root_url,
+        source_path=source_path,
     )

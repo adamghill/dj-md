@@ -147,3 +147,64 @@ def test_wikilinks_are_off_by_default():
 def test_unknown_extension():
     with pytest.raises(ImproperlyConfigured, match="emoji"):
         validate_extensions(["emoji"])
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("See https://a.com/x_y_z.", 'See <a href="https://a.com/x_y_z">https://a.com/x_y_z</a>.'),
+        ("(https://a.com/b_(c))", '(<a href="https://a.com/b_(c)">https://a.com/b_(c)</a>)'),
+        ("**https://a.com**", '<strong><a href="https://a.com">https://a.com</a></strong>'),
+        ("https://a.com/_b_/c", '<a href="https://a.com/_b_/c">https://a.com/_b_/c</a>'),
+        ("é https://a.com/é", '<a href="https://a.com/%C3%A9">https://a.com/é</a>'),
+        ("https://a.com https://b.com", '<a href="https://a.com">https://a.com</a> <a href="https://b.com">'),
+        ("https://a.com/?x=1&y=2", '<a href="https://a.com/?x=1&amp;y=2">'),
+        ("| a |\n|---|\n|https://a.com|", '<td><a href="https://a.com">https://a.com</a></td>'),
+        ("## https://a.com", '<h2 id="httpsacom"><a href="https://a.com">https://a.com</a></h2>'),
+        ("https://a.com/{{ name }}", '<a href="https://a.com/ann">https://a.com/ann</a>'),
+        ("{% if name %}https://a.com{% endif %}", '<p><a href="https://a.com">https://a.com</a></p>'),
+        # Not links
+        ("`https://a.com`", "<p><code>https://a.com</code></p>"),
+        ("```\nhttps://a.com\n```", "<pre><code>https://a.com\n</code></pre>"),
+        ("    https://a.com", "<pre><code>https://a.com</code></pre>"),
+        ("[x https://a.com](/b)", '<p><a href="/b">x https://a.com</a></p>'),
+        ('<a href="/b">https://a.com</a>', '<p><a href="/b">https://a.com</a></p>'),
+        ("<https://a.com>", '<p><a href="https://a.com">https://a.com</a></p>'),
+        ("xhttps://a.com https://", "<p>xhttps://a.com https://</p>"),
+    ],
+)
+def test_bare_urls(text, expected):
+    assert expected in render(text, {"name": "ann"})
+
+
+@pytest.mark.parametrize(
+    ("link", "href"),
+    [
+        ("usage.md", "/docs/guides/usage/"),
+        ("./usage.md#tips", "/docs/guides/usage/#tips"),
+        ("../install.md?a=1", "/docs/install/?a=1"),
+        ("index.md", "/docs/guides/"),
+        ("../index.md", "/docs/"),
+        ("<my page.md>", "/docs/guides/my%20page/"),
+        # Not changed
+        ("../../README.md", "../../README.md"),
+        ("/usage.md", "/usage.md"),
+        ("https://a.com/usage.md", "https://a.com/usage.md"),
+        ("usage.mdx", "usage.mdx"),
+        ("{{ name }}.md", "{{ name }}.md"),
+    ],
+)
+def test_markdown_links(link, href):
+    content, _ = convert(f"[a]({link})", root_url="/docs/", source_path="guides/setup.md")
+
+    assert content == f'<p><a href="{href}">a</a></p>\n'
+
+
+def test_markdown_reference_links():
+    content, _ = convert("[a][b]\n\n[b]: usage.md", root_url="/docs/", source_path="index.md")
+
+    assert 'href="/docs/usage/"' in content
+
+
+def test_markdown_links_without_a_folder():
+    assert 'href="usage.md"' in convert("[a](usage.md)")[0]

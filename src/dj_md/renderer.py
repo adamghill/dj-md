@@ -1,11 +1,13 @@
 """Convert Markdown to HTML. This is the only module that knows about `pyromark`."""
 
+import posixpath
 import re
 from collections.abc import Iterable
-from html import escape
-from urllib.parse import quote
+from html import escape, unescape
+from urllib.parse import quote, unquote
 
 import pyromark
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.template.base import tag_re
 from django.utils.text import slugify
@@ -32,6 +34,9 @@ EXTENSIONS = {
 }
 
 ALERT_RE = re.compile(r'<blockquote class="markdown-alert-(\w+)">')
+# Relative links to other Markdown files; `:` would be a scheme
+MD_LINK_RE = re.compile(r'(<a\s[^>]*?href=")([^"?#:]+\.md)(?=["?#])')
+URL_RE = re.compile(r"https?://[^\s<>|`\\\[\]]+")
 FORMATTER = HtmlFormatter(cssclass="highlight", wrapcode=True)
 
 Heading = tuple[int, str, str]  # level, id, title HTML
@@ -48,13 +53,34 @@ def validate_extensions(extensions: Iterable[str]) -> frozenset[str]:
 
 
 def page_url(root_url: str, slug: str) -> str:
-    return f"{root_url}{quote(slug)}/" if slug else root_url
+    """The URL for a page, which ends in a slash when `APPEND_SLASH` is enabled."""
+
+    if not slug:
+        return root_url
+
+    return f"{root_url}{quote(slug)}{'/' if settings.APPEND_SLASH else ''}"
+
+
+def path_to_slug(path: str) -> str:
+    """`guides/setup.md` to `guides/setup`, and `guides/index.md` to `guides`."""
+
+    slug = path.removesuffix(".md")
+
+    return "" if slug == "index" else slug.removesuffix("/index")
 
 
 def convert(
-    text: str, *, django_tags: bool = True, extensions: frozenset[str] = frozenset(), root_url: str = ""
+    text: str,
+    *,
+    django_tags: bool = True,
+    extensions: frozenset[str] = frozenset(),
+    root_url: str = "",
+    source_path: str | None = None,
 ) -> tuple[str, str]:
     """Convert Markdown to `(content, toc)` HTML.
+
+    `source_path` is the file's path inside of the served folder. Without it, links to other Markdown files
+    are not changed.
 
     With `django_tags`, both are Django template source which still needs to be rendered.
     """
@@ -78,6 +104,10 @@ def convert(
 
     content = pyromark.html(text, options=options, highlight=_highlight)
     content = ALERT_RE.sub(_alert, content)
+
+    if source_path is not None:
+        content = _link_pages(content, placeholders, root_url, posixpath.dirname(source_path))
+
     toc = _build_toc(headings)
 
     if django_tags:
@@ -93,6 +123,21 @@ def _alert(match: re.Match) -> str:
         f'<blockquote class="markdown-alert markdown-alert-{kind}">\n'
         f'<p class="markdown-alert-title">{kind.capitalize()}</p>'
     )
+
+
+def _link_pages(html: str, placeholders: Placeholders, root_url: str, directory: str) -> str:
+    """Point links to other Markdown files, e.g. `../install.md#linux`, at the page's URL."""
+
+    def _link(match: re.Match) -> str:
+        path = posixpath.normpath(posixpath.join(directory, unquote(unescape(match[2]))))
+
+        # Leave links that are outside of the folder, or only known when the template is rendered
+        if path.startswith(("/", "../")) or placeholders.prefix in path:
+            return str(match[0])
+
+        return f"{match[1]}{escape(page_url(root_url, path_to_slug(path)))}"
+
+    return MD_LINK_RE.sub(_link, html)
 
 
 def _highlight_code(language: str, code: str) -> str:
@@ -113,7 +158,7 @@ def _highlight_code(language: str, code: str) -> str:
 def _prepare(
     text: str, options: pyromark.Options, placeholders: Placeholders, root_url: str
 ) -> tuple[str, list[Heading]]:
-    """Add an id to every heading and point wikilinks at real URLs by editing the Markdown source."""
+    """Add ids to headings, link bare URLs, and point wikilinks at real URLs by editing the Markdown source."""
 
     source = text.encode()
     events = list(pyromark.events_with_range(text, options=options))
@@ -130,9 +175,22 @@ def _prepare(
     heading_id: str | None = None
     has_attributes = in_heading = False
     title_text = title_html = ""
+    no_link_depth = url_end = 0
 
     for event, byte_range in events:
         start, end = byte_range["start"], byte_range["end"]
+
+        match event:
+            case {"Start": {"Link": _} | {"Image": _} | {"CodeBlock": _}}:
+                no_link_depth += 1
+            case {"End": "Link" | "Image" | "CodeBlock"}:
+                no_link_depth -= 1
+            case {"InlineHtml": str(tag)} if re.match(r"</?a[\s>]", tag, re.IGNORECASE):
+                no_link_depth += -1 if tag.startswith("</") else 1
+            case {"Text": _} if no_link_depth <= 0 and start >= url_end:
+                if url_edits := _bare_url_edits(source, start, end, placeholders):
+                    edits.extend(url_edits)
+                    url_end = url_edits[-1][1]
 
         match event:
             case {"Start": {"Link": {"link_type": {"WikiLink": _}}}}:
@@ -194,6 +252,32 @@ def _heading_edit(source: bytes, start: int, end: int, heading_id: str, *, has_a
     return (position, position, f" {{#{heading_id}}}")
 
 
+def _bare_url_edits(source: bytes, start: int, end: int, placeholders: Placeholders) -> list[Edit]:
+    """Change `https://example.com` to `<https://example.com>`, with GitHub's rules for trailing punctuation."""
+
+    edits: list[Edit] = []
+    text = source[start:end].decode()
+
+    for match in URL_RE.finditer(text):
+        before = placeholders.remove(text[: match.start()])
+
+        if before[-1:].isalnum():
+            continue
+
+        # Markdown syntax can end the text early, e.g. the emphasis in `https://example.com/_a_/`
+        url_start = start + len(text[: match.start()].encode())
+        line = source[url_start:].partition(b"\n")[0].decode()
+        url = placeholders.before_block_tag(URL_RE.match(line)[0])  # type: ignore[index]
+
+        while url.endswith(tuple("?!.,:;*_~'\"")) or (url.endswith(")") and url.count(")") > url.count("(")):
+            url = url[:-1]
+
+        if url.partition("://")[2]:
+            edits.append((url_start, url_start + len(url.encode()), f"<{url}>"))
+
+    return edits
+
+
 def _wikilink_edit(source: bytes, start: int, end: int, root_url: str) -> Edit | None:
     """Change `[[guides/setup#install|Setup]]` to `[Setup](</docs/guides/setup/#install>)`."""
 
@@ -203,10 +287,7 @@ def _wikilink_edit(source: bytes, start: int, end: int, root_url: str) -> Edit |
     if not path or path.startswith("/") or "://" in path:
         return None
 
-    slug = path.removesuffix(".md")
-    slug = "" if slug == "index" else slug.removesuffix("/index")
-
-    return (start, end, f"[{label or target}](<{page_url(root_url, slug)}{hash_}{fragment}>)")
+    return (start, end, f"[{label or target}](<{page_url(root_url, path_to_slug(path))}{hash_}{fragment}>)")
 
 
 def _build_toc(headings: list[Heading]) -> str:

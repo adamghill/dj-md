@@ -1,7 +1,7 @@
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.template import Context, Template, TemplateDoesNotExist, TemplateSyntaxError
-from django.urls import reverse
+from django.urls import include, path, reverse
 
 from dj_md import MarkdownFolder, markdown_urls
 from tests.settings import BASE_DIR
@@ -140,3 +140,30 @@ def test_md_pages_with_folder():
 def test_md_pages_without_folder():
     with pytest.raises(TemplateSyntaxError, match="folder"):
         render("{% md_pages as p %}")
+
+
+@pytest.fixture
+def no_append_slash(settings, tmp_path):
+    settings.APPEND_SLASH = False
+    (tmp_path / "guides").mkdir()
+    (tmp_path / "index.md").write_text("[setup](guides/setup.md)")
+    (tmp_path / "guides" / "index.md").write_text("[setup](setup.md)")
+    (tmp_path / "guides" / "setup.md").write_text("[home](../index.md) {{ page.url }}")
+
+    settings.ROOT_URLCONF = (path("docs/", include(markdown_urls(tmp_path, name="docs"))),)
+
+
+def test_append_slash_disabled(client, no_append_slash):
+    assert reverse("docs", kwargs={"slug": "guides/setup"}) == "/docs/guides/setup"
+    assert 'href="/docs/guides/setup"' in get(client, "/docs/")
+    assert 'href="/docs/guides/setup"' in get(client, "/docs/guides")
+
+    html = get(client, "/docs/guides/setup")
+    assert 'href="/docs/"' in html
+    assert "/docs/guides/setup</p>" in html
+
+    get(client, "/docs/guides/setup/", status=404)
+
+
+def test_markdown_link(client):
+    assert '<a href="/docs/guides/setup/#install">' in get(client, "/docs/guides/usage/")

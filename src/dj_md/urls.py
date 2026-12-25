@@ -1,6 +1,7 @@
 from collections.abc import Iterable
 from pathlib import Path
 
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.urls import URLPattern, path
 
@@ -17,6 +18,8 @@ def markdown_urls(
     extensions: Iterable[str] = (),
 ) -> list[URLPattern]:
     """URL patterns which serve every Markdown file in a directory.
+
+    Page URLs end in a slash if `APPEND_SLASH` is enabled, which is Django's default.
 
     Example:
         path("docs/", include(markdown_urls(BASE_DIR / "docs", name="docs")))
@@ -36,5 +39,5 @@ def markdown_urls(
 
     return [
         path("", markdown_page, kwargs, name=name),
-        path("<path:slug>/", markdown_page, kwargs, name=name),
+        path("<path:slug>/" if settings.APPEND_SLASH else "<path:slug>", markdown_page, kwargs, name=name),
     ]

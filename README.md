@@ -38,6 +38,8 @@ urlpatterns = [
 | `docs/install.md` | `/docs/install/` |
 | `docs/guides/index.md` | `/docs/guides/` |
 
+URLs end in a slash unless `APPEND_SLASH` is `False`.
+
 Link to a page with `{% url "docs" slug="install" %}`. If the folder is served from `""`, put it last in `urlpatterns` because it matches every URL.
 
 `markdown_urls` arguments:
@@ -46,6 +48,12 @@ Link to a page with `{% url "docs" slug="install" %}`. If the folder is served f
 - `name`: URL name; defaults to `"markdown"`
 - `django_tags`: set to `False` to show `{{ }}` and `{% %}` as plain text
 - `extensions`: any of `"wikilinks"`, `"math"`, and `"definition_lists"`
+
+### Links
+
+- Relative links to other Markdown files, like `[Install](../install.md#linux)`, go to the page's URL. The same link works on GitHub.
+- Bare URLs, like `https://example.com`, become links.
+- With the `"wikilinks"` extension, `[[guides/setup|Setup]]` links to a page by its path from the top of the folder.
 
 ### Template context
 
