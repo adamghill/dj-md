@@ -1,9 +1,15 @@
 name: test
 
-# This repo is private, so CI only runs when started by hand (django-lib-conventions). When it goes
-# public, switch to the triggers in that repo's templates/.github/workflows/test.yml.
+# Draft PRs don't run CI: steps are verified locally while in draft, and the full matrix runs
+# once a PR is marked ready for review (and on every later push), then again on main. A change to
+# docs only runs nothing.
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
 
 # A new push to a PR cancels the PR's older run. Runs on main always finish.
 concurrency:
